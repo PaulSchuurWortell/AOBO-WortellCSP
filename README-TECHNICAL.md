@@ -18,11 +18,11 @@ The `AOBO-WortellCSP.ps1` script configures role assignments for:
 | --------- | ---- | ----- | --------- |
 | Wortell CSP Tier 1 / Tier 2 AdminAgents | Owner | Every subscription (management groups only with explicit `-IncludeManagementGroups`; not part of the defaults) | — |
 | Wortell CSP Tier 1 / Tier 2 AdminAgents | Reservation Purchaser (`f7b75c60-3036-4b75-91c3-6b41c27c1689`) | Subscription | Only where the group has no Owner on that subscription |
-| Wortell CSP Tier 1 / Tier 2 AdminAgents | Reservations Reader (`582fc458-8989-419f-a480-75249bc5db7a`) | `/providers/Microsoft.Capacity` | Requires elevated access |
+| Wortell CSP Tier 1 / Tier 2 AdminAgents | Reservations Reader (`582fc458-8989-419f-a480-75249bc5db7e`) | `/providers/Microsoft.Capacity` | Requires elevated access |
 | Wortell CSP Tier 1 / Tier 2 AdminAgents | Reservations Administrator (`a8889054-8d42-49c9-bc1c-52486c10e7cd`) | `/providers/Microsoft.Capacity` | Only with `-IncludeReservationsAdministrator`; requires elevated access |
 | IngramMicroNL AdminAgents | Support Request Contributor, Quota Request Operator | Every subscription | — |
 | IngramMicroNL AdminAgents | Reservation Purchaser (`f7b75c60-3036-4b75-91c3-6b41c27c1689`) | Every subscription | — |
-| IngramMicroNL AdminAgents | Reservations Reader (`582fc458-8989-419f-a480-75249bc5db7a`) | `/providers/Microsoft.Capacity` | Requires elevated access |
+| IngramMicroNL AdminAgents | Reservations Reader (`582fc458-8989-419f-a480-75249bc5db7e`) | `/providers/Microsoft.Capacity` | Requires elevated access |
 
 Reservation Purchaser is assigned by role definition ID. Reservations Reader and Reservations Administrator are assigned by role **name**, because on `/providers/Microsoft.Capacity` Azure does not resolve a role definition ID (`RoleDefinitionDoesNotExist`). Phase 1 validates every ID against its role name (looking it up on several scopes) and skips a role, with a warning, if the ID resolves to a different role. Because Reservation Purchaser allows purchases that are billed to the customer, RI purchases should only run via an order from Wortell to Ingram Micro.
 

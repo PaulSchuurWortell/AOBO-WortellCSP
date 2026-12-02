@@ -27,6 +27,10 @@
       https://learn.microsoft.com/azure/role-based-access-control/elevate-access-global-admin
 
 .CHANGELOG
+    v1.23 (December 2, 2026)
+    - Fix: the actual cause of "RoleDefinitionDoesNotExist" — the Reservations Reader role
+      definition ID had a typo (...bc5db7a instead of ...bc5db7e)
+
     v1.22 (December 2, 2026)
     - Fix: "RoleDefinitionDoesNotExist" on /providers/Microsoft.Capacity persisted with v1.21.
       New-AzRoleAssignment resolves the role definition relative to the assignment scope, where
@@ -251,7 +255,7 @@ param(
 # Version
 # =============================================================================
 
-$Version = "20261202001"
+$Version = "20261202002"
 
 # Az announces a future output change for Get-AzRoleDefinition; the script only uses .Name, so silence
 # the (session-only) breaking change warning.
@@ -286,7 +290,7 @@ $DryRun = [bool]$WhatIfPreference
 # Phase 1 validates each ID against its role name; a mismatch excludes that role.
 $RoleIds = @{
     "Reservation Purchaser"      = "f7b75c60-3036-4b75-91c3-6b41c27c1689"
-    "Reservations Reader"        = "582fc458-8989-419f-a480-75249bc5db7a"
+    "Reservations Reader"        = "582fc458-8989-419f-a480-75249bc5db7e"
     "Reservations Administrator" = "a8889054-8d42-49c9-bc1c-52486c10e7cd"
 }
 
