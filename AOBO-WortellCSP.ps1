@@ -27,6 +27,23 @@
       https://learn.microsoft.com/azure/role-based-access-control/elevate-access-global-admin
 
 .CHANGELOG
+    v1.23 (December 2, 2026)
+    - Fix: the actual cause of "RoleDefinitionDoesNotExist" — the Reservations Reader role
+      definition ID had a typo (...bc5db7a instead of ...bc5db7e)
+
+    v1.22 (December 2, 2026)
+    - Fix: "RoleDefinitionDoesNotExist" on /providers/Microsoft.Capacity persisted with v1.21.
+      New-AzRoleAssignment resolves the role definition relative to the assignment scope, where
+      the built-in Reservations roles do not exist (by ID and by name). Phase 4 now creates and
+      checks these assignments through the ARM REST API (Invoke-AzRestMethod) with the
+      tenant-level role definition ID
+
+    v1.21 (November 27, 2026)
+    - Fix: "RoleDefinitionDoesNotExist" when assigning Reservations Reader on
+      /providers/Microsoft.Capacity. On that scope Azure does not resolve a role definition ID,
+      so Reservations Reader/Administrator are assigned by name (ID still validated in Phase 1).
+      Reservation Purchaser on subscriptions is still assigned by ID
+
     v1.20 (November 27, 2026)
     - Fix: Reservations Reader/Administrator were skipped because the role definition lookup
       ("NotFound") runs through the subscription, while these roles are only assignable on
@@ -238,7 +255,7 @@ param(
 # Version
 # =============================================================================
 
-$Version = "20261127008"
+$Version = "20261202002"
 
 # Az announces a future output change for Get-AzRoleDefinition; the script only uses .Name, so silence
 # the (session-only) breaking change warning.
@@ -273,7 +290,7 @@ $DryRun = [bool]$WhatIfPreference
 # Phase 1 validates each ID against its role name; a mismatch excludes that role.
 $RoleIds = @{
     "Reservation Purchaser"      = "f7b75c60-3036-4b75-91c3-6b41c27c1689"
-    "Reservations Reader"        = "582fc458-8989-419f-a480-75249bc5db7a"
+    "Reservations Reader"        = "582fc458-8989-419f-a480-75249bc5db7e"
     "Reservations Administrator" = "a8889054-8d42-49c9-bc1c-52486c10e7cd"
 }
 
@@ -332,6 +349,39 @@ function Get-RoleParam {
     param([string]$Role)
     if ($RoleIds.ContainsKey($Role)) { return @{ RoleDefinitionId = $RoleIds[$Role] } }
     return @{ RoleDefinitionName = $Role }
+}
+
+# Role assignments on /providers/Microsoft.Capacity go through the ARM REST API. New-AzRoleAssignment
+# builds the role definition ID relative to the assignment scope
+# (/providers/Microsoft.Capacity/providers/Microsoft.Authorization/roleDefinitions/...), where the built-in
+# role does not exist ("RoleDefinitionDoesNotExist") — both by ID and by name. The REST call uses the
+# tenant-level role definition ID instead.
+$RoleAssignmentApiVersion = "2022-04-01"
+
+function Get-CapacityRoleAssignment {
+    param([string]$Scope, [string]$ObjectId, [string]$RoleId)
+    $Path = "$Scope/providers/Microsoft.Authorization/roleAssignments?api-version=$RoleAssignmentApiVersion&`$filter=principalId%20eq%20'$ObjectId'"
+    $Response = Invoke-AzRestMethod -Method GET -Path $Path -ErrorAction Stop
+    if ($Response.StatusCode -ge 400) { throw "HTTP $($Response.StatusCode): $($Response.Content)" }
+    return @(($Response.Content | ConvertFrom-Json).value |
+        Where-Object { $_.properties.roleDefinitionId -like "*/roleDefinitions/$RoleId" })
+}
+
+function New-CapacityRoleAssignment {
+    param([string]$Scope, [string]$ObjectId, [string]$RoleId)
+    $Path = "$Scope/providers/Microsoft.Authorization/roleAssignments/$([guid]::NewGuid())?api-version=$RoleAssignmentApiVersion"
+    $Body = @{
+        properties = @{
+            roleDefinitionId = "/providers/Microsoft.Authorization/roleDefinitions/$RoleId"
+            principalId      = $ObjectId
+            principalType    = "ForeignGroup"
+        }
+    } | ConvertTo-Json -Depth 3
+    $Response = Invoke-AzRestMethod -Method PUT -Path $Path -Payload $Body -ErrorAction Stop
+    if ($Response.StatusCode -ge 400) {
+        $Message = try { ($Response.Content | ConvertFrom-Json).error | ForEach-Object { "$($_.code): $($_.message)" } } catch { $Response.Content }
+        throw "HTTP $($Response.StatusCode) — $Message"
+    }
 }
 
 # -Enforce: removes direct assignments of a group on exactly one scope that are not in $DesiredRoles.
@@ -990,13 +1040,12 @@ foreach ($Group in $ActiveReservationGroups) {
 
     foreach ($Role in $Group.Roles) {
         if ($Role -in $InvalidRoles) { continue }
-        $RoleParam = Get-RoleParam $Role
+        if (-not $RoleIds.ContainsKey($Role)) {
+            $Warnings += "Reservations: $Role for $($Group.Name) — no role definition ID configured in `$RoleIds"
+            continue
+        }
         try {
-            $RBACCheck = Get-AzRoleAssignment `
-                -ObjectId $Group.ObjectId `
-                @RoleParam `
-                -Scope $ReservationScope `
-                -ErrorAction SilentlyContinue
+            $RBACCheck = Get-CapacityRoleAssignment -Scope $ReservationScope -ObjectId $Group.ObjectId -RoleId $RoleIds[$Role]
 
             if ($RBACCheck) {
                 Write-Verbose "  → Already exists: $Role for $($Group.Name) on Reservations scope"
@@ -1009,12 +1058,7 @@ foreach ($Group in $ActiveReservationGroups) {
                     Write-Verbose "  Declined: $Role for $($Group.Name) on Reservations scope"
                 }
             } else {
-                New-AzRoleAssignment `
-                    -ObjectId $Group.ObjectId `
-                    @RoleParam `
-                    -Scope $ReservationScope `
-                    -ObjectType "ForeignGroup" `
-                    -ErrorAction Stop | Out-Null
+                New-CapacityRoleAssignment -Scope $ReservationScope -ObjectId $Group.ObjectId -RoleId $RoleIds[$Role]
 
                 Write-Verbose "  ✓ Assigned: $Role for $($Group.Name) on Reservations scope"
                 $ReservationRoleAssignmentsCreated++
